@@ -70,6 +70,65 @@ function icgem_coefficients(
     return icgem_coefficients(model, degree, order, _to_j2000_seconds(time))
 end
 
+"""
+    struct _IcgemSnapshot{T <: Number, Tm <: Number} <: AbstractMatrix{IcgemGfcCoefficient{T}}
+
+Coefficients of a time-variable ICGEM model at a given instant.
+
+# Fields
+
+- `variable::LowerTriangularStorage{RowMajor, IcgemGfcCoefficient{T}}`: Coefficients of the
+    degrees that contain time-variable terms, evaluated at the instant.
+- `constant::LowerTriangularStorage{RowMajor, IcgemGfcCoefficient{Tm}}`: Storage of the
+    model, used for all the other degrees.
+"""
+struct _IcgemSnapshot{T <: Number, Tm <: Number} <: AbstractMatrix{IcgemGfcCoefficient{T}}
+    variable::LowerTriangularStorage{RowMajor, IcgemGfcCoefficient{T}}
+    constant::LowerTriangularStorage{RowMajor, IcgemGfcCoefficient{Tm}}
+end
+
+Base.size(s::_IcgemSnapshot) = size(s.constant)
+
+Base.@propagate_inbounds function Base.getindex(
+    s::_IcgemSnapshot{T}, i::Int, j::Int
+) where {T}
+    (i <= s.variable.n) && return s.variable[i, j]
+    c = s.constant[i, j]
+    return IcgemGfcCoefficient{T}(c.clm, c.slm)
+end
+
+function GravityModels._with_coefficients(
+    f::F, model::IcgemFile{T}, degree::Int, order::Int, time::W
+) where {F, T <: Number, W <: Number}
+    (model.max_time_variable_degree < 0) && return f(model.data)
+
+    RT = float(promote_type(T, W))
+    n_max = min(degree, model.max_time_variable_degree)
+    variable = LowerTriangularStorage{RowMajor, IcgemGfcCoefficient{RT}}(n_max + 1)
+
+    for i in eachindex(variable)
+        c = model.data[i]
+        variable[i] = IcgemGfcCoefficient{RT}(c.clm, c.slm)
+    end
+
+    # The time-variable coefficients are sorted by degree, order, and epoch. Hence, we can
+    # stop at the first degree that is not required, and only the first object related to
+    # each degree and order must be evaluated.
+    for (k, c) in enumerate(model.time_variable_coefficients)
+        (c.degree > n_max) && break
+        (c.order > order) && continue
+        (model.time_variable_index[c.degree + 1, c.order + 1] != k) && continue
+
+        variable[c.degree + 1, c.order + 1] = IcgemGfcCoefficient(
+            _compute_icgem_time_variable_coefficient(
+                model.time_variable_coefficients, k, time, RT
+            )...,
+        )
+    end
+
+    return f(_IcgemSnapshot(variable, model.data))
+end
+
 ############################################################################################
 #                                    Private Functions                                     #
 ############################################################################################

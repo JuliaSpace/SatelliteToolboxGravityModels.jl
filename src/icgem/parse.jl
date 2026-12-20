@@ -175,7 +175,7 @@ function parse_icgem(
         throw(IcgemParseError("The format `$format_str` is not supported."))
     end
 
-    # Convert the normalization to the value expected by the Legendre functions.
+    # Convert the normalization to the value returned by `GravityModels.coefficient_norm`.
     norm = if norm_str == "fully_normalized"
         Val(:full)
     elseif norm_str == "unnormalized"
