@@ -54,9 +54,8 @@ function angular_speed end
 """
     coefficient_norm(model::AbstractGravityModel) -> Val
 
-Return the normalization we must use in the spherical harmonics when computing the
-Legendre associated functions for the gravity `model`, wrapped in a `Val` so that the
-Legendre functions can be dispatched on it. The accepted values are:
+Return the normalization of the spherical harmonics used by the coefficients of the gravity
+`model`, wrapped in a `Val`. The accepted values are:
 
 - `Val(:full)`: Use full normalization.
 - `Val(:schmidt)`: Use Schmidt quasi-normalization.

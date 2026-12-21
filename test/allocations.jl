@@ -24,69 +24,26 @@ else
     end
 end
 
-@testset "Gravity Model Allocations" begin
-    for norm in (:full, :unnormalized)
-        model_type = IcgemFile{Float64, Val{norm}}
+# The recursion coefficients are cached by SolidHarmonicExpansions.jl at the first call that
+# requires a higher degree. Hence, the allocations must be measured at run time.
+#
+# `f` must not have arguments because Julia 1.10 boxes the splatted ones.
+_allocations(f::F) where {F} = @allocated f()
 
-        @test length(
-            check_allocs(
-                (model, r_itrf, md, mo, w) -> GravityModels.gravitational_acceleration(
-                    model, r_itrf; max_degree = md, max_order = mo, workspace = w
-                ),
-                (model_type, Vector{Float64}, Int, Int, Workspace{norm, Float64}),
-            ),
-        ) == 0
+@testset "Allocations" begin
+    model = GravityModels.load(IcgemFile, fetch_icgem_file(:EGM96))
+    r_itrf = [7000.0e3, 1000.0e3, 2000.0e3]
 
-        @test length(
-            check_allocs(
-                (model, r_itrf, t, md, mo, w) -> GravityModels.gravitational_acceleration(
-                    model, r_itrf, t; max_degree = md, max_order = mo, workspace = w
-                ),
-                (model_type, Vector{Float64}, Float64, Int, Int, Workspace{norm, Float64}),
-            ),
-        ) == 0
+    for f in (
+            GravityModels.gravitational_acceleration,
+            GravityModels.gravitational_field_derivative,
+            GravityModels.gravitational_potential,
+            GravityModels.gravity_acceleration,
+        ),
+        max_degree in (-1, 10)
 
-        @test length(
-            check_allocs(
-                (model, r_itrf, t, md, mo, w) -> GravityModels.gravity_acceleration(
-                    model, r_itrf, t; max_degree = md, max_order = mo, workspace = w
-                ),
-                (model_type, Vector{Float64}, Float64, Int, Int, Workspace{norm, Float64}),
-            ),
-        ) == 0
-
-        @test length(
-            check_allocs(
-                (model, r_itrf, t, md, mo, w) ->
-                    GravityModels.gravitational_field_derivative(
-                        model, r_itrf, t; max_degree = md, max_order = mo, workspace = w
-                    ),
-                (model_type, Vector{Float64}, Float64, Int, Int, Workspace{norm, Float64}),
-            ),
-        ) == 0
-    end
-end
-
-@testset "Gravitational Potential Allocations" begin
-    for norm in (:full, :unnormalized)
-        model_type = IcgemFile{Float64, Val{norm}}
-
-        @test length(
-            check_allocs(
-                (model, r_itrf, md, mo, w) -> GravityModels.gravitational_potential(
-                    model, r_itrf; max_degree = md, max_order = mo, workspace = w
-                ),
-                (model_type, Vector{Float64}, Int, Int, Workspace{norm, Float64}),
-            ),
-        ) == 0
-
-        @test length(
-            check_allocs(
-                (model, r_itrf, t, md, mo, w) -> GravityModels.gravitational_potential(
-                    model, r_itrf, t; max_degree = md, max_order = mo, workspace = w
-                ),
-                (model_type, Vector{Float64}, Float64, Int, Int, Workspace{norm, Float64}),
-            ),
-        ) == 0
+        g = () -> f(model, r_itrf, 0.0; max_degree)
+        _allocations(g)
+        @test _allocations(g) == 0
     end
 end

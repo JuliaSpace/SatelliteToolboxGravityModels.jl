@@ -295,29 +295,6 @@ end
     @test ∂U_∂λ ≈ 0.0
 end
 
-@testset "Gravity Field Derivative [ERRORS]" verbose = true begin
-    egm96 = GravityModels.load(IcgemFile, fetch_icgem_file(:EGM96))
-    r_itrf = [7000.0e3, 0, 0]
-
-    # Workspace with insufficient degree.
-    workspace = GravityModels.Workspace(egm96; max_degree = 10)
-    @test_throws ArgumentError GravityModels.gravity_acceleration(
-        egm96, r_itrf; workspace = workspace
-    )
-
-    # Workspace with insufficient order.
-    workspace = GravityModels.Workspace(egm96; max_degree = 20, max_order = 5)
-    @test_throws ArgumentError GravityModels.gravity_acceleration(
-        egm96, r_itrf; max_degree = 20, max_order = 10, workspace = workspace
-    )
-
-    # Workspace with the wrong element type.
-    workspace = GravityModels.Workspace(egm96; T = Float32)
-    @test_throws ArgumentError GravityModels.gravity_acceleration(
-        egm96, r_itrf; workspace = workspace
-    )
-end
-
 # == File: ./src/GravityModels/potential.jl ====================================================
 
 @testset "Gravitational Potential" verbose = true begin
@@ -403,77 +380,89 @@ end
     end
 end
 
-@testset "Potential [ERRORS]" verbose = true begin
-    egm96 = GravityModels.load(IcgemFile, fetch_icgem_file(:EGM96))
-    r_itrf = [7000.0e3, 0, 0]
+# == File: ./src/GravityModels/expansion.jl ================================================
 
-    # Workspace with insufficient degree.
-    workspace = GravityModels.Workspace(egm96; max_degree = 10)
-    @test_throws ArgumentError GravityModels.gravitational_potential(
-        egm96, r_itrf; workspace = workspace
-    )
+# Model that implements only the mandatory API, storing the coefficients of a fully
+# normalized model with the normalization `N`.
+struct RenormalizedModel{N, M <: AbstractGravityModel{Float64}} <:
+       AbstractGravityModel{Float64}
+    model::M
 end
 
-# == File: ./src/GravityModels/workspace.jl ================================================
+RenormalizedModel{N}(model::M) where {N, M} = RenormalizedModel{N, M}(model)
 
-@testset "Workspace" verbose = true begin
+GravityModels.coefficient_norm(::RenormalizedModel{N}) where {N} = Val(N)
+GravityModels.gravity_constant(m::RenormalizedModel) = GravityModels.gravity_constant(m.model)
+GravityModels.maximum_degree(m::RenormalizedModel) = GravityModels.maximum_degree(m.model)
+GravityModels.radius(m::RenormalizedModel) = GravityModels.radius(m.model)
+
+function GravityModels.coefficients(
+    m::RenormalizedModel{N}, degree::Int, order::Int, time::Number
+) where {N}
+    k = √(2degree + 1)
+
+    if (N == :unnormalized) && (order > 0)
+        k *= √(2 / prod(Float64, (degree - order + 1):(degree + order)))
+    end
+
+    return GravityModels.coefficients(m.model, degree, order, time) .* k
+end
+
+@testset "Coefficient Storage" verbose = true begin
     eigen6c_file = fetch_icgem_file(
         "https://icgem.gfz-potsdam.de/getmodel/gfc/0776caed6c65af24051697a65147b59e436cb464cb0930c1863fee6ecfbc31b0/EIGEN-6C.gfc",
     )
 
     eigen6c = GravityModels.load(IcgemFile, eigen6c_file)
-    r_itrf  = [6000.0e3, 2000.0e3, 3000.0e3]
-    epoch   = DateTime("2023-06-19")
+    icgem2 = GravityModels.load(IcgemFile, "./icgem_test_files/icgem2_time_variable.gfc")
+    r_itrf = [6000.0e3, 2000.0e3, 3000.0e3]
 
-    # The results obtained with the workspace must match those obtained without it up to
-    # the rounding errors of the different recursion coefficients.
-    workspace = GravityModels.Workspace(eigen6c; max_degree = 100)
-
-    @test workspace.max_degree == 100
-    @test workspace.max_order == 100
-    @test eltype(workspace.P) == Float64
-    @test sprint(show, workspace) == "Workspace{:full, Float64}(100, 100)"
-
-    for (max_degree, max_order) in ((100, 100), (100, 50), (80, 80), (80, 20)),
-        time in (0, epoch)
+    # The ICGEM files provide their storage directly, whereas the other models are evaluated
+    # using only the function `coefficients`. The results must be the same for degrees and
+    # orders inside and outside the range with time-variable coefficients.
+    for model in (eigen6c, icgem2),
+        (max_degree, max_order) in ((2, 2), (40, 10), (80, 80), (80, 20)),
+        time in (-1.0e9, 0, DateTime("2023-06-19")),
+        N in (:schmidt, :unnormalized)
 
         U = GravityModels.gravitational_potential(
-            eigen6c, r_itrf, time; max_degree, max_order
+            model, r_itrf, time; max_degree, max_order
         )
-        U_w = GravityModels.gravitational_potential(
-            eigen6c, r_itrf, time; max_degree, max_order, workspace
+        U_n = GravityModels.gravitational_potential(
+            RenormalizedModel{N}(model), r_itrf, time; max_degree, max_order
         )
-        @test U_w ≈ U rtol = 1e-14
-
-        ∂U   = GravityModels.gravitational_field_derivative(eigen6c, r_itrf, time; max_degree, max_order)
-        ∂U_w = GravityModels.gravitational_field_derivative(eigen6c, r_itrf, time; max_degree, max_order, workspace)
-        @test all(∂U_w .≈ ∂U)
+        @test U ≈ U_n rtol = 1e-14
 
         g = GravityModels.gravitational_acceleration(
-            eigen6c, r_itrf, time; max_degree, max_order
+            model, r_itrf, time; max_degree, max_order
         )
-        g_w = GravityModels.gravitational_acceleration(
-            eigen6c, r_itrf, time; max_degree, max_order, workspace
+        g_n = GravityModels.gravitational_acceleration(
+            RenormalizedModel{N}(model), r_itrf, time; max_degree, max_order
         )
-        @test g_w ≈ g rtol = 1e-14
-
-        g = GravityModels.gravity_acceleration(eigen6c, r_itrf, time; max_degree, max_order)
-        g_w = GravityModels.gravity_acceleration(
-            eigen6c, r_itrf, time; max_degree, max_order, workspace
-        )
-        @test g_w ≈ g rtol = 1e-14
+        @test g ≈ g_n rtol = 1e-14
     end
 
-    # The default workspace supports the maximum degree of the model.
-    workspace = GravityModels.Workspace(eigen6c)
-    @test workspace.max_degree == GravityModels.maximum_degree(eigen6c)
-    @test workspace.max_order == GravityModels.maximum_degree(eigen6c)
+    # The output type must follow the promotion of the input types.
+    egm96_f32 = GravityModels.load(IcgemFile, fetch_icgem_file(:EGM96), Float32)
+    g = GravityModels.gravitational_acceleration(egm96_f32, Float32.(r_itrf))
+    @test eltype(g) == Float32
+end
 
-    # The order can be limited.
-    workspace = GravityModels.Workspace(eigen6c; max_degree = 50, max_order = 10)
-    @test workspace.max_degree == 50
-    @test workspace.max_order == 10
-    @test_throws ArgumentError GravityModels.gravitational_acceleration(
-        eigen6c, r_itrf; max_degree = 50, max_order = 20, workspace = workspace
-    )
+# == File: ./src/GravityModels/workspace.jl ================================================
+
+@testset "Ignored Workspace" verbose = true begin
+    model = GravityModels.load(IcgemFile, fetch_icgem_file(:EGM96))
+    workspace = GravityModels.Workspace(model; max_degree = 2, max_order = 1, T = Float32)
+    r_itrf = [7000.0e3, 1000.0e3, 2000.0e3]
+
+    for f in (
+            GravityModels.gravitational_acceleration,
+            GravityModels.gravitational_field_derivative,
+            GravityModels.gravitational_potential,
+            GravityModels.gravity_acceleration,
+        ),
+        time in (0, DateTime("2023-06-19"))
+
+        @test f(model, r_itrf, time; workspace) == f(model, r_itrf, time)
+    end
 end

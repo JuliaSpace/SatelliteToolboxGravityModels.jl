@@ -46,8 +46,8 @@ compute the centrifugal acceleration in `gravity_acceleration`.
 function coefficient_norm(model::AbstractGravityModel) -> Val
 ```
 
-This function must return the normalization we must use in the spherical harmonics when
-computing the Legendre associated functions, wrapped in a `Val`. The accepted values are:
+This function must return the normalization of the spherical harmonics used by the
+coefficients of the model, wrapped in a `Val`. The accepted values are:
 
 - `Val(:full)`: Use full normalization.
 - `Val(:schmidt)`: Use Schmidt quasi-normalization.

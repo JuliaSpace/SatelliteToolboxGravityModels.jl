@@ -25,7 +25,6 @@ if isempty(VERSION.prerelease)
     Pkg.add("ForwardDiff")
     Pkg.add("Zygote")
     Pkg.add("JET")
-    Pkg.add("AllocCheck")
     Pkg.add("Aqua")
 
     @testset "Zygote Extension" verbose = true begin
@@ -33,17 +32,10 @@ if isempty(VERSION.prerelease)
     end
 
     using JET
-    using AllocCheck
     using Aqua
 
-    import SatelliteToolboxGravityModels.GravityModels: Workspace
-
-    if Sys.isapple() && (VERSION.major == 1 && VERSION.minor == 12)
-        @warn "Allocation tests skipped on macOS with Julia 1.12 due to AllocCheck platform limitations"
-    else
-        @testset "Performance Tests" verbose = true begin
-            include("./allocations.jl")
-        end
+    @testset "Performance Tests" verbose = true begin
+        include("./allocations.jl")
     end
 else
     @warn "Performance checks not guaranteed to work on julia-nightly, skipping tests"

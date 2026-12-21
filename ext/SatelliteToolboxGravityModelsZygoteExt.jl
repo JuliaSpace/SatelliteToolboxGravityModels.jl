@@ -2,8 +2,8 @@
 #
 # Zygote.jl extension for the SatelliteToolboxGravityModels.jl package.
 #
-# The evaluation functions mutate the buffers of the associated Legendre functions, which
-# Zygote.jl cannot differentiate. Hence, this extension defines reverse rules whose
+# The evaluation functions have only four scalar inputs but evaluate long scalar loops, which
+# Zygote.jl does not handle efficiently. Hence, this extension defines reverse rules whose
 # pullbacks compute the Jacobians with ForwardDiff.jl.
 #
 ############################################################################################
@@ -27,25 +27,13 @@ function ChainRulesCore.rrule(
     workspace::Union{Nothing, GravityModels.Workspace} = nothing,
 ) where {T <: Number, V <: Number}
     y = GravityModels.gravitational_acceleration(
-        model,
-        r,
-        time;
-        max_degree = max_degree,
-        max_order = max_order,
-        workspace = workspace,
+        model, r, time; max_degree = max_degree, max_order = max_order
     )
 
-    # The workspace provided by the user cannot be used in the pullback because the
-    # Jacobian is computed with dual numbers, which cannot be stored in its buffers.
     function _gravitational_acceleration_pullback(Δ)
         jac = ForwardDiff.jacobian(
             (x) -> GravityModels.gravitational_acceleration(
-                model,
-                x[1:3],
-                x[4];
-                max_degree = max_degree,
-                max_order = max_order,
-                workspace = nothing,
+                model, x[1:3], x[4]; max_degree = max_degree, max_order = max_order
             ),
             [r; time],
         )
@@ -74,23 +62,13 @@ function ChainRulesCore.rrule(
     workspace::Union{Nothing, GravityModels.Workspace} = nothing,
 ) where {T <: Number, V <: Number}
     y = GravityModels.gravitational_potential(
-        model,
-        r,
-        time;
-        max_degree = max_degree,
-        max_order = max_order,
-        workspace = workspace,
+        model, r, time; max_degree = max_degree, max_order = max_order
     )
 
     function _gravitational_potential_pullback(Δ)
         grad = ForwardDiff.gradient(
             (x) -> GravityModels.gravitational_potential(
-                model,
-                x[1:3],
-                x[4];
-                max_degree = max_degree,
-                max_order = max_order,
-                workspace = nothing,
+                model, x[1:3], x[4]; max_degree = max_degree, max_order = max_order
             ),
             [r; time],
         )
@@ -113,24 +91,14 @@ function ChainRulesCore.rrule(
     workspace::Union{Nothing, GravityModels.Workspace} = nothing,
 ) where {T <: Number, V <: Number}
     y = GravityModels.gravitational_field_derivative(
-        model,
-        r,
-        time;
-        max_degree = max_degree,
-        max_order = max_order,
-        workspace = workspace,
+        model, r, time; max_degree = max_degree, max_order = max_order
     )
 
     function _gravitational_field_derivative_pullback(Δ)
         jac = ForwardDiff.jacobian(
             (x) -> begin
                 result = GravityModels.gravitational_field_derivative(
-                    model,
-                    x[1:3],
-                    x[4];
-                    max_degree = max_degree,
-                    max_order = max_order,
-                    workspace = nothing,
+                    model, x[1:3], x[4]; max_degree = max_degree, max_order = max_order
                 )
                 # Convert result to a vector for jacobian computation
                 return collect(result)

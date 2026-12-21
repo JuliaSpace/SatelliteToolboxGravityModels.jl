@@ -27,12 +27,6 @@ coefficients, the element type of `r`, and the type of `time`.
     Gravitational acceleration is the acceleration caused by the central body mass only,
     i.e., without considering the centrifugal potential.
 
-!!! note
-
-    The performance can be largely improved by creating a [`Workspace`](@ref) once and
-    passing it using the keyword `workspace` when the function is called many times for
-    the same model, e.g. in a numerical orbit propagator.
-
 See also: [`gravity_acceleration`](@ref)
 
 # Arguments
@@ -55,13 +49,8 @@ See also: [`gravity_acceleration`](@ref)
     acceleration. If it is higher than `max_degree`, it will be clamped. If it is lower
     than 0, it will be set to the same value as `max_degree`.
     (**Default**: -1)
-- `workspace::Union{Nothing, Workspace}`: Workspace created with [`Workspace`](@ref) for
-    the `model`, holding the buffers and the precomputed coefficients used in the
-    computation, which avoids allocations and improves the performance. Its element type
-    must be `RT` and it must support the selected degree and order. Otherwise, the
-    function throws an `ArgumentError`. If it is `nothing`, the buffers are allocated at
-    every call.
-    (**Default**: `nothing`)
+- `workspace`: Ignored. It was used to reduce the allocations, which is not necessary
+    anymore, and will be removed in the next breaking release.
 
 # Returns
 
@@ -84,55 +73,9 @@ function gravitational_acceleration(
 ) where {T <: Number, V <: Number, W <: Number}
     RT = promote_type(T, V, W)
 
-    # == Partial Derivatives of the Gravitational Field ====================================
+    r₃ = _position(r, RT)
 
-    n_max, m_max, n_max_P, m_max_P, legendre, P, dP = _prepare_field_derivative_inputs(
-        model, RT, max_degree, max_order, workspace
-    )
-
-    sc = _spherical_coordinates(r, RT)
-
-    ∂U_∂r, ∂U_∂ϕ, ∂U_∂λ, ∂U_∂λ_over_cosϕ_pole = _gravitational_field_derivative_kernel(
-        model, sc, time, legendre, n_max, m_max, n_max_P, m_max_P, P, dP
-    )
-
-    # == Acceleration Represented in the UEN Frame =========================================
-
-    r_gc  = sc.r_gc
-    ρ_gc  = sc.ρ_gc
-    sin_λ = sc.sin_λ
-    cos_λ = sc.cos_λ
-
-    sin_ϕ = sc.z / r_gc
-    cos_ϕ = ρ_gc / r_gc
-
-    # Compute the partial derivatives in spherical coordinate systems [1, p. 22] (eq. 120):
-    #
-    #     ∂U        1      ∂U     1   ∂U
-    #    ---- , ---------.---- , ---.----
-    #     ∂r     r.cos ϕ   ∂λ     r   ∂ϕ
-    #
-    # Notice that r ⋅ cos(ϕ_gc) = ρ_gc. On the polar axis, both `∂U / ∂λ` and `ρ_gc` are
-    # 0 and we must use the limit computed by the kernel.
-    a_u = ∂U_∂r
-    a_e = (ρ_gc > 0) ? ∂U_∂λ / ρ_gc : ∂U_∂λ_over_cosϕ_pole / r_gc
-    a_n = ∂U_∂ϕ / r_gc
-
-    # == Acceleration Represented in the ITRF ==============================================
-
-    # The unit vectors of the local UEN (Up-East-North) reference frame represented in the
-    # body-fixed frame (ITRF for Earth) are:
-    #
-    #   up    = [ cos(ϕ) cos(λ),  cos(ϕ) sin(λ), sin(ϕ) ],
-    #   east  = [        -sin(λ),         cos(λ),      0 ],
-    #   north = [-sin(ϕ) cos(λ), -sin(ϕ) sin(λ), cos(ϕ) ].
-    a_itrf = @SVector [
-        a_u * cos_ϕ * cos_λ - a_e * sin_λ - a_n * sin_ϕ * cos_λ,
-        a_u * cos_ϕ * sin_λ + a_e * cos_λ - a_n * sin_ϕ * sin_λ,
-        a_u * sin_ϕ + a_n * cos_ϕ,
-    ]
-
-    return a_itrf
+    return SVector{3, RT}(_evaluate(gradient, model, r₃, time, max_degree, max_order))
 end
 
 function gravitational_acceleration(
@@ -144,12 +87,7 @@ function gravitational_acceleration(
     workspace::Union{Nothing, Workspace} = nothing,
 ) where {T <: Number, V <: Number}
     return gravitational_acceleration(
-        model,
-        r,
-        _to_j2000_seconds(time);
-        max_degree = max_degree,
-        max_order = max_order,
-        workspace = workspace,
+        model, r, _to_j2000_seconds(time); max_degree = max_degree, max_order = max_order
     )
 end
 
@@ -174,12 +112,6 @@ speed `ω`.
     The angular speed of the body is obtained from the `model` (see
     [`angular_speed`](@ref)) unless the keyword `ω` is provided.
 
-!!! note
-
-    The performance can be largely improved by creating a [`Workspace`](@ref) once and
-    passing it using the keyword `workspace` when the function is called many times for
-    the same model, e.g. in a numerical orbit propagator.
-
 See also: [`gravitational_acceleration`](@ref)
 
 # Arguments
@@ -202,13 +134,8 @@ See also: [`gravitational_acceleration`](@ref)
     acceleration. If it is higher than `max_degree`, it will be clamped. If it is lower
     than 0, it will be set to the same value as `max_degree`.
     (**Default**: -1)
-- `workspace::Union{Nothing, Workspace}`: Workspace created with [`Workspace`](@ref) for
-    the `model`, holding the buffers and the precomputed coefficients used in the
-    computation, which avoids allocations and improves the performance. Its element type
-    must be `RT` and it must support the selected degree and order. Otherwise, the
-    function throws an `ArgumentError`. If it is `nothing`, the buffers are allocated at
-    every call.
-    (**Default**: `nothing`)
+- `workspace`: Ignored. It was used to reduce the allocations, which is not necessary
+    anymore, and will be removed in the next breaking release.
 - `ω::Number`: Angular speed of the body [rad/s], which defaults to the value stored in
     the `model` (see [`angular_speed`](@ref)).
     (**Default**: `angular_speed(model)`)
@@ -237,12 +164,7 @@ function gravity_acceleration(
     # == Gravitational Acceleration ========================================================
 
     grav_itrf = gravitational_acceleration(
-        model,
-        r,
-        time;
-        max_degree = max_degree,
-        max_order = max_order,
-        workspace = workspace,
+        model, r, time; max_degree = max_degree, max_order = max_order
     )
 
     # == Centripetal acceleration ==========================================================
@@ -295,7 +217,6 @@ function gravity_acceleration(
         _to_j2000_seconds(time);
         max_degree = max_degree,
         max_order = max_order,
-        workspace = workspace,
         ω = ω,
     )
 end

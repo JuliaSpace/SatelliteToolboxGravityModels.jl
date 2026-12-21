@@ -7,8 +7,9 @@
 module GravityModels
 
 using Dates
+using LinearAlgebra: norm, ⋅
 using SatelliteToolboxBase
-using SatelliteToolboxLegendre
+using SolidHarmonicExpansions: FullyNormalized, Irregular, Schmidt, gradient
 using StaticArrays
 
 import SatelliteToolboxBase: LowerTriangularStorage, RowMajor
@@ -24,6 +25,7 @@ include("./types.jl")
 ############################################################################################
 
 include("./api.jl")
+include("./expansion.jl")
 include("./workspace.jl")
 include("./accelerations.jl")
 include("./gravitational_field_derivative.jl")
